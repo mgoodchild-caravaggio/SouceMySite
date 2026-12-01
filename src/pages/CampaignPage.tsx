@@ -297,7 +297,7 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
               <label className="field">
                 <span>From</span>
                 <select value={c.senderId ?? profile.id} disabled={!canEdit} onChange={(e) => set('senderId', e.target.value)}>
-                  {people.map((p) => (
+                  {people.filter((p) => !p.isAgent).map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.displayName} ({p.email})
                     </option>

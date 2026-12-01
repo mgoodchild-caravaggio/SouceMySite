@@ -286,7 +286,7 @@ export default function ContactListPage({ kind }: { kind: Kind }) {
             onChange={(e) => e.target.value && updateMany(ids, { assignedTo: e.target.value === 'none' ? undefined : e.target.value })}
           >
             <option value="">Assign to…</option>
-            {people.map((p) => (
+            {people.filter((p) => !p.isAgent).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.displayName}
               </option>

@@ -1218,3 +1218,13 @@ button.chip-toggle { cursor: pointer; }
 .calendar-page.overlay .cal-ev.ev-hub { border-left: 4px solid var(--accent); }
 .calendar-page.overlay .cal-ev.ev-free { background: var(--surface); }
 .agenda .a-time .cal-dot { margin-right: 5px; }
+
+/* ---- Settings: AI agents ---- */
+.copy-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.copy-row code { font-size: 12.5px; }
+.key-text { font-size: 13px; font-weight: 600; user-select: all; }
+.agent-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.key-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.key-list li.revoked { opacity: 0.6; }
+#agents form.inline-actions input { flex: 1 1 200px; min-width: 0; }

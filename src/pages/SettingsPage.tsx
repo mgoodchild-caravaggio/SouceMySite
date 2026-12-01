@@ -132,12 +132,14 @@ export default function SettingsPage() {
 
       <AskHubSettings isAdmin={profile.role === 'admin'} />
 
+      {profile.role === 'admin' && <AgentsSettings />}
+
       <TemplateManager />
 
       <section className="panel">
         <h2>Team</h2>
         <ul className="team-list">
-          {people.map((p) => (
+          {people.filter((p) => !p.isAgent).map((p) => (
             <li key={p.id}>
               <div>
                 <strong>{p.displayName}</strong>
@@ -153,9 +155,7 @@ export default function SettingsPage() {
             </li>
           ))}
         </ul>
-        {profile.role === 'admin' && (
-          <p className="muted small">To invite someone or change a role, use the Supabase dashboard (Authentication → Users, and the profiles table).</p>
-        )}
+        {profile.role === 'admin' && <AddTeammate />}
       </section>
     </div>
   );
@@ -496,6 +496,216 @@ function AskHubSettings({ isAdmin }: { isAdmin: boolean }) {
           </ul>
         </details>
       )}
+    </section>
+  );
+}
+
+/**
+ * Add a teammate: they sign in with an emailed link, so any address works and no Microsoft 365 licence is
+ * needed (Outlook features need a Microsoft mailbox). Admins only.
+ */
+function AddTeammate() {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<'member' | 'admin'>('member');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!open)
+    return (
+      <div className="inline-actions">
+        <button type="button" className="btn small" onClick={() => setOpen(true)}>
+          + Add teammate
+        </button>
+        {msg && <span className={msg.ok ? 'muted small' : 'field-error'}>{msg.text}</span>}
+      </div>
+    );
+  return (
+    <form
+      className="mailbox-card"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setMsg(null);
+        try {
+          const r = await callFunction<{ email: string; name: string }>('team-admin', { action: 'add', email, name, role });
+          setMsg({ ok: true, text: `${r.name} can now sign in at ${window.location.origin} with ${r.email}: they enter it and get a sign-in link by email. Reload to see them in the list.` });
+          setOpen(false);
+          setName('');
+          setEmail('');
+        } catch (err) {
+          setMsg({ ok: false, text: (err as Error).message });
+        }
+        setBusy(false);
+      }}
+    >
+      <h3>Add a teammate</h3>
+      <p className="muted small">
+        They sign in with a link emailed to them, so any email address works and no Microsoft 365 licence is needed. Without a Microsoft mailbox
+        they can use everything except the Outlook features (calendar, scheduling and sending email from Outlook).
+      </p>
+      <div className="form-grid">
+        <label className="field">
+          <span>Name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} />
+        </label>
+        <label className="field">
+          <span>Email</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Role</span>
+          <select value={role} onChange={(e) => setRole(e.target.value as 'member' | 'admin')}>
+            <option value="member">Member</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+      </div>
+      {msg && !msg.ok && <p className="field-error">{msg.text}</p>}
+      <div className="inline-actions">
+        <button type="submit" className="btn small primary" disabled={busy}>
+          {busy ? 'Adding…' : 'Add teammate'}
+        </button>
+        <button type="button" className="btn small" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+interface AgentKey {
+  id: string;
+  agent_id: string;
+  name: string;
+  token_hint: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+/** AI agents (e.g. Muse) that work in Hub through its MCP server, and their access keys. Admins only. */
+function AgentsSettings() {
+  const { people } = useSession();
+  const [keys, setKeys] = useState<AgentKey[] | null>(null);
+  const [agents, setAgents] = useState<{ id: string; displayName: string }[]>([]);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState('');
+  const [shown, setShown] = useState<{ agent: string; key: string } | null>(null);
+  const [error, setError] = useState('');
+  const mcpUrl = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/hub-mcp`;
+
+  const load = async () => {
+    const [{ data: k }, { data: a }] = await Promise.all([
+      supabase.from('api_tokens').select('id, agent_id, name, token_hint, created_at, last_used_at, revoked_at').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('id, display_name').eq('is_agent', true).order('display_name'),
+    ]);
+    setKeys((k ?? []) as AgentKey[]);
+    setAgents((a ?? []).map((x) => ({ id: x.id as string, displayName: x.display_name as string })));
+  };
+  useEffect(() => {
+    load();
+  }, [people.length]);
+
+  const act = async (label: string, body: Record<string, unknown>, agentName: string) => {
+    setBusy(label);
+    setError('');
+    try {
+      const r = await callFunction<{ key?: string }>('agent-admin', body);
+      if (r.key) setShown({ agent: agentName, key: r.key });
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy('');
+  };
+
+  return (
+    <section className="panel" id="agents">
+      <h2>AI agents</h2>
+      <p className="muted small">
+        An AI agent such as Muse can work in Hub through its MCP server: search and read contacts, properties, listings and activity; log
+        calls and notes; set and complete follow-ups; add contacts and properties; and update details and status. It can’t delete anything,
+        send emails or campaigns, or book meetings. Its changes show on timelines under its name, and contacts it adds have no email consent.
+      </p>
+      <div className="field">
+        <span>MCP server URL</span>
+        <div className="static-field copy-row">
+          <code>{mcpUrl}</code>
+          <button type="button" className="link-btn small" onClick={() => navigator.clipboard?.writeText(mcpUrl)}>
+            Copy
+          </button>
+        </div>
+      </div>
+      {shown && (
+        <div className="notice ok">
+          <p>
+            <strong>{shown.agent}’s access key.</strong> Copy it now: Hub won’t show it again. In the agent’s settings, add an MCP server with the
+            URL above and this key as a Bearer token (header <code>Authorization: Bearer &lt;key&gt;</code>).
+          </p>
+          <div className="static-field copy-row">
+            <code className="key-text">{shown.key}</code>
+            <button type="button" className="link-btn small" onClick={() => navigator.clipboard?.writeText(shown.key)}>
+              Copy
+            </button>
+          </div>
+          <button type="button" className="link-btn small" onClick={() => setShown(null)}>
+            I’ve saved it
+          </button>
+        </div>
+      )}
+      {error && <p className="field-error">{error}</p>}
+      {agents.length > 0 && (
+        <ul className="agent-list">
+          {agents.map((a) => {
+            const mine = (keys ?? []).filter((k) => k.agent_id === a.id);
+            return (
+              <li key={a.id} className="mailbox-card">
+                <div className="panel-head">
+                  <h3>{a.displayName}</h3>
+                  <button type="button" className="btn small" disabled={!!busy} onClick={() => act(`new-${a.id}`, { action: 'new_key', agentId: a.id }, a.displayName)}>
+                    {busy === `new-${a.id}` ? 'Creating…' : 'New key'}
+                  </button>
+                </div>
+                {mine.length === 0 ? (
+                  <p className="muted small">No keys.</p>
+                ) : (
+                  <ul className="key-list">
+                    {mine.map((k) => (
+                      <li key={k.id} className={k.revoked_at ? 'revoked' : ''}>
+                        <span>
+                          Key ending <code>…{k.token_hint}</code>
+                          <span className="muted small">
+                            {' '}
+                            · created {formatDate(k.created_at)} · {k.revoked_at ? `revoked ${formatDate(k.revoked_at)}` : k.last_used_at ? `last used ${formatDate(k.last_used_at)}` : 'not used yet'}
+                          </span>
+                        </span>
+                        {!k.revoked_at && (
+                          <button type="button" className="link-btn small danger-text" disabled={!!busy} onClick={() => act(`revoke-${k.id}`, { action: 'revoke', tokenId: k.id }, a.displayName)}>
+                            Revoke
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <form
+        className="inline-actions"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) act('create', { action: 'create', name: name.trim() }, name.trim()).then(() => setName(''));
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Agent name, e.g. Muse" maxLength={60} aria-label="Agent name" />
+        <button type="submit" className="btn small primary" disabled={!name.trim() || !!busy}>
+          {busy === 'create' ? 'Creating…' : 'Add agent'}
+        </button>
+      </form>
     </section>
   );
 }

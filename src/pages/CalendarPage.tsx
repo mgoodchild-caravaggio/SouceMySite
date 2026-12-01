@@ -834,7 +834,7 @@ function EventForm({
     if (/^\d{2}:\d{2}$/.test(v)) setEnd(addMinutes(`${day}T${v}`, length).slice(11, 16));
   };
 
-  const teammates = people.filter((p) => p.id !== profile.id);
+  const teammates = people.filter((p) => p.id !== profile.id && !p.isAgent);
   const matches = useMemo(() => {
     const q = contactSearch.trim().toLowerCase();
     if (q.length < 2) return [];

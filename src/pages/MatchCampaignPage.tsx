@@ -576,7 +576,7 @@ interface RowProps {
   c: Contact;
   highlighted: boolean;
   disabled: boolean;
-  people: { id: string; displayName: string }[];
+  people: { id: string; displayName: string; isAgent?: boolean }[];
   onUpdate: (patch: Partial<Pick<Member, 'stage' | 'note' | 'assignedTo'>>) => void;
   onRemove: () => void;
   onSchedule: () => void;
@@ -631,7 +631,7 @@ function MemberRow({ m, c, highlighted, disabled, people, onUpdate, onRemove, on
         </select>
         <select aria-label={`Assigned to for ${displayName(c)}`} className="small-select" value={m.assignedTo ?? ''} disabled={disabled} onChange={(e) => onUpdate({ assignedTo: e.target.value })}>
           <option value="">Unassigned</option>
-          {people.map((p) => (
+          {people.filter((p) => !p.isAgent).map((p) => (
             <option key={p.id} value={p.id}>
               {p.displayName}
             </option>

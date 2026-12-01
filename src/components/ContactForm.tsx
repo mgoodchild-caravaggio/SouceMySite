@@ -354,7 +354,7 @@ export function ContactForm({ contact, initial, onClose, onSaved }: Props) {
               <span>Assigned to</span>
               <select value={form.assignedTo ?? ''} onChange={(e) => set('assignedTo', e.target.value || undefined)}>
                 <option value="">Nobody</option>
-                {people.map((p) => (
+                {people.filter((p) => !p.isAgent).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.displayName}
                   </option>

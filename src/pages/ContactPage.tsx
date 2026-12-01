@@ -193,7 +193,7 @@ export default function ContactPage() {
                   onChange={(e) => change({ assignedTo: e.target.value || undefined })}
                 >
                   <option value="">Nobody</option>
-                  {people.map((p) => (
+                  {people.filter((p) => !p.isAgent).map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.displayName}
                     </option>

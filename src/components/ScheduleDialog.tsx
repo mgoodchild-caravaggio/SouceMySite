@@ -73,7 +73,7 @@ export function ScheduleDialog({ contact, initialDate, initialTime, onClose, onS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, propertyId]);
 
-  const teammates = people.filter((p) => p.id !== profile.id);
+  const teammates = people.filter((p) => p.id !== profile.id && !p.isAgent);
   const calendars = useMemo(
     () => [
       { id: profile.id, email: myEmail, name: 'You' },

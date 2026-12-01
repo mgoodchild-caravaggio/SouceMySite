@@ -452,3 +452,7 @@ verify_jwt = false
 # Recipients unsubscribe without signing in; the secret token in their link identifies them.
 [functions.unsubscribe]
 verify_jwt = false
+
+# AI agents (e.g. Muse) call Hub's MCP server with a Hub access key, not a user session.
+[functions.hub-mcp]
+verify_jwt = false
