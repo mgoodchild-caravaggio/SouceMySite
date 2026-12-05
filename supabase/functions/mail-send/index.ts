@@ -10,6 +10,44 @@ const toHtml = (text: string) =>
     .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')
     .replace(/\n/g, '<br>');
 
+/**
+ * A formatted email pasted into Hub, made safe and sendable: scripts, frames, forms and event handlers
+ * are removed, and embedded (data:) pictures become inline attachments (cid:), which Gmail and Outlook
+ * show; most email programs block data: pictures.
+ */
+function prepareHtml(raw: string) {
+  let h = raw
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|iframe|object|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?(script|iframe|object|embed|form|input|button|textarea|select|base|meta|link)\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*(["'])\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"');
+  const attachments: Record<string, unknown>[] = [];
+  const seen = new Map<string, string>();
+  let bytes = 0;
+  h = h.replace(/src\s*=\s*(["'])data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)\1/gi, (_m, _q, mime: string, data: string) => {
+    const b64 = data.replace(/\s+/g, '');
+    let cid = seen.get(b64);
+    if (!cid) {
+      cid = `img${seen.size + 1}.${crypto.randomUUID().slice(0, 8)}@hub`;
+      seen.set(b64, cid);
+      bytes += Math.floor((b64.length * 3) / 4);
+      const ext = mime.split('/')[1].replace('jpeg', 'jpg').replace(/\+.*$/, '');
+      attachments.push({
+        '@odata.type': '#microsoft.graph.fileAttachment',
+        name: `image${seen.size}.${ext}`,
+        contentType: mime,
+        contentBytes: b64,
+        contentId: cid,
+        isInline: true,
+      });
+    }
+    return `src="cid:${cid}"`;
+  });
+  if (bytes > 3 * 1024 * 1024) throw new HttpError(413, 'The pictures in this email add up to more than 3 MB, which Outlook won’t send. Use smaller pictures.');
+  return { html: h, attachments };
+}
+
 Deno.serve(
   jsonHandler(async (req) => {
     const user = await requireUser(req);
@@ -33,9 +71,18 @@ Deno.serve(
     const business = businessOf(contact.business);
     const { data: profile } = await db.from('profiles').select('signature, signature_staging').eq('id', user.id).single();
     const signature = ((business === 'Staging' ? profile?.signature_staging : profile?.signature) ?? '').trim();
-    const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${toHtml(body)}${
-      signature ? `<br><br>${toHtml(signature)}` : ''
-    }</div>`;
+    let html: string;
+    let attachments: Record<string, unknown>[] = [];
+    if (typeof b.html === 'string' && b.html.trim()) {
+      // A formatted email (already filled in for this contact by Hub), with the signature only if asked.
+      if (b.html.length > 5_000_000) throw new HttpError(413, 'This email is too big to send (the limit is about 3 MB, pictures included).');
+      const prepared = prepareHtml(b.html);
+      attachments = prepared.attachments;
+      const sig = b.signature && signature ? `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5;margin-top:16px">${toHtml(signature)}</div>` : '';
+      html = /<\/body>/i.test(prepared.html) ? prepared.html.replace(/<\/body>/i, `${sig}</body>`) : `${prepared.html}${sig}`;
+    } else {
+      html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.5">${toHtml(body)}${signature ? `<br><br>${toHtml(signature)}` : ''}</div>`;
+    }
 
     const token = await graphToken(user.id, business);
     await graph(token, '/me/sendMail', {
@@ -45,6 +92,7 @@ Deno.serve(
           subject,
           body: { contentType: 'HTML', content: html },
           toRecipients: [{ emailAddress: { address: contact.email, name: `${contact.first_name} ${contact.last_name}`.trim() } }],
+          ...(attachments.length && { attachments }),
         },
         saveToSentItems: true,
       }),

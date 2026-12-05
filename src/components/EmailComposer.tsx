@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ClipboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Dialog } from './Dialog';
 import { consentState, displayName } from '../lib/filters';
 import { callFunction, connectionFor, useOutlookConnections } from '../lib/outlook';
 import { signatureFor, useSession } from '../lib/session';
+import { embeddedImageBytes, fillHtml, htmlToText, isRichPaste, leftoverPlaceholders, looksLikeHtmlSource } from '../lib/htmlEmail';
 import { fillTemplate, MERGE_FIELDS, mergeValues, unknownFields, useTemplates } from '../lib/templates';
 import type { Contact } from '../types';
 
@@ -33,6 +34,38 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
   const [error, setError] = useState('');
   const [needsConfirm, setNeedsConfirm] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  // A formatted (HTML) email, pasted or loaded from a file, instead of the plain-text message.
+  const [html, setHtml] = useState<string | null>(null);
+  const [editingSource, setEditingSource] = useState(false);
+  const [withSignature, setWithSignature] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const filled = useMemo(() => (html == null ? null : fillHtml(html, values)), [html, values]);
+  const leftovers = useMemo(() => (filled ? leftoverPlaceholders(filled.html) : []), [filled]);
+  const imageBytes = html ? embeddedImageBytes(html) : 0;
+
+  const applyHtml = (source: string) => {
+    setHtml(source);
+    setEditingSource(false);
+    setWithSignature(false);
+    setError('');
+  };
+  // Pasting a formatted email (copied from a browser or Word), or HTML code, makes this a formatted email.
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const rich = e.clipboardData.getData('text/html');
+    const text = e.clipboardData.getData('text/plain');
+    if (rich && (isRichPaste(rich) || (!body.trim() && /<[a-z]/i.test(rich) && /style=/i.test(rich)))) {
+      e.preventDefault();
+      applyHtml(rich);
+    } else if (looksLikeHtmlSource(text)) {
+      e.preventDefault();
+      applyHtml(text);
+    }
+  };
+  const loadFile = async (f: File | undefined) => {
+    if (!f) return;
+    if (f.size > 4 * 1024 * 1024) return setError(`${f.name} is too big (the limit is 4 MB, pictures included).`);
+    applyHtml(await f.text());
+  };
 
   const unsubscribed = consentState(contact) === 'unsubscribed';
   const fieldLabel = (k: string) => MERGE_FIELDS.find((f) => f.key === k)?.label.toLowerCase() ?? k;
@@ -52,17 +85,20 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
     setError('');
     // Fields typed by hand are filled too.
     const s = fillTemplate(subject, values);
-    const b = fillTemplate(body, values);
-    const typos = unknownFields(`${s.text}\n${b.text}`);
+    const b = filled ? { text: htmlToText(filled.html), missing: filled.missing } : fillTemplate(body, values);
+    const typos = unknownFields(`${s.text}\n${filled ? filled.html : b.text}`);
     if (typos.length) return setError(`Hub doesn't know {{${typos.join('}}, {{')}}}. Fix or remove ${typos.length === 1 ? 'it' : 'them'} before sending.`);
     if (!s.text.trim()) return setError('Add a subject.');
     if (!b.text.trim()) return setError('Write a message.');
+    if (leftovers.length) return setError(`The email still has ${leftovers.join(', ')} in it. Replace ${leftovers.length === 1 ? 'it' : 'them'} before sending.`);
+    if (imageBytes > 3 * 1024 * 1024) return setError('The pictures in this email add up to more than 3 MB, which Outlook won’t send. Use smaller pictures.');
     setSending(true);
     try {
       const r = await callFunction<{ activity?: { occurred_at: string } }>('mail-send', {
         contactId: contact.id,
         subject: s.text,
         body: b.text,
+        ...(filled && { html: filled.html, signature: withSignature }),
         confirmSuppressed: confirmed,
       });
       onSent(r.activity?.occurred_at ?? new Date().toISOString());
@@ -75,7 +111,8 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
     }
   }
 
-  const mailto = `mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  // An email app can't take the formatting, so a formatted email goes as its text.
+  const mailto = `mailto:${contact.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(filled ? htmlToText(filled.html) : body)}`;
 
   return (
     <Dialog
@@ -144,11 +181,72 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
             <span>Subject</span>
             <input value={subject} onChange={(e) => setSubject(e.target.value)} />
           </label>
-          <label className="field">
-            <span>Message</span>
-            <textarea rows={11} value={body} onChange={(e) => setBody(e.target.value)} />
-          </label>
-          <div className="signature-preview">
+          {html == null ? (
+            <label className="field">
+              <span className="message-label">
+                Message
+                <span className="muted small">
+                  Paste a formatted email here, or{' '}
+                  <button type="button" className="link-btn small" onClick={() => fileInput.current?.click()}>
+                    use an HTML file
+                  </button>
+                </span>
+              </span>
+              <textarea rows={11} value={body} onChange={(e) => setBody(e.target.value)} onPaste={onPaste} />
+            </label>
+          ) : (
+            <div className="field">
+              <span className="message-label">
+                Formatted email
+                <span className="html-actions">
+                  <button type="button" className="link-btn small" onClick={() => setEditingSource((v) => !v)}>
+                    {editingSource ? 'Show preview' : 'Edit HTML'}
+                  </button>
+                  <button type="button" className="link-btn small" onClick={() => fileInput.current?.click()}>
+                    Use another file
+                  </button>
+                  <button
+                    type="button"
+                    className="link-btn small"
+                    onClick={() => {
+                      setBody(filled ? htmlToText(filled.html) : '');
+                      setHtml(null);
+                    }}
+                  >
+                    Switch to plain text
+                  </button>
+                </span>
+              </span>
+              {editingSource ? (
+                <textarea className="html-source" rows={14} value={html} onChange={(e) => setHtml(e.target.value)} spellCheck={false} />
+              ) : (
+                <iframe className="html-preview" title="Email preview" sandbox="" srcDoc={filled?.html ?? ''} />
+              )}
+              <span className="muted small">
+                Preview for {displayName(contact)}: [First Name] and {'{{fields}}'} are filled in
+                {values.first_name ? '' : ' (no first name on file, so “there”)'}.
+                {imageBytes > 0 && ' Pictures are sent inside the email so they show without downloading.'}
+              </span>
+              {leftovers.length > 0 && <p className="notice warn small">Still to replace: {leftovers.join(', ')}.</p>}
+            </div>
+          )}
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".html,.htm,text/html"
+            hidden
+            onChange={(e) => {
+              loadFile(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          {html != null && signature && (
+            <label className="check-field">
+              <input type="checkbox" checked={withSignature} onChange={(e) => setWithSignature(e.target.checked)} />
+              <span>Add my signature below it (leave off if the email has its own sign-off)</span>
+            </label>
+          )}
+          {html == null && <div className="signature-preview">
             {signature ? (
               <>
                 <span className="muted small">Your signature is added below:</span>
@@ -159,7 +257,7 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
                 No signature yet. <Link to="/settings#signature" onClick={onClose}>Add one in Settings</Link>.
               </span>
             )}
-          </div>
+          </div>}
 
           {needsConfirm && (
             <label className="check-field">
