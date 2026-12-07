@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { AppSettings } from '../components/AppSettings';
 import { GoalsEditor } from '../components/GoalsPanel';
 import { TemplateManager } from '../components/TemplateManager';
 import { activeGoals } from '../lib/goals';
@@ -25,8 +26,7 @@ export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const [name, setName] = useState(profile.displayName);
   const [nameMsg, setNameMsg] = useState('');
-  const [editingGoals, setEditingGoals] = useState(false);
-  const goalList = activeGoals(profile.goals);
+  const [editingGoals, setEditingGoals] = useState<Business | null>(null);
   // Result of the Microsoft round trip (?outlook=connected or ?outlook=error:…, and which mailbox).
   const [returned, setReturned] = useState<{ business: Business; kind: 'ok' | 'error'; text: string } | null>(null);
 
@@ -79,16 +79,21 @@ export default function SettingsPage() {
           </div>
           <div className="field span-2">
             <span>Daily goals</span>
-            <div className="static-field">
-              {goalList.length
-                ? `${goalList.map((m) => `${profile.goals[m.kind]} ${profile.goals[m.kind] === 1 ? m.one : m.many}`).join(', ')} a day${profile.goals.weekdaysOnly ? ' (weekdays)' : ''}`
-                : 'None set'}{' '}
-              <button type="button" className="link-btn small" onClick={() => setEditingGoals(true)}>
-                {goalList.length ? 'Edit' : 'Set goals'}
-              </button>
-            </div>
+            {BUSINESSES.map((b) => {
+              const g = profile.goals[b] ?? {};
+              const list = activeGoals(g);
+              return (
+                <div key={b} className="static-field">
+                  <strong>{b}:</strong>{' '}
+                  {list.length ? `${list.map((m) => `${g[m.kind]} ${g[m.kind] === 1 ? m.one : m.many}`).join(', ')} a day${g.weekdaysOnly ? ' (weekdays)' : ''}` : 'none set'}{' '}
+                  <button type="button" className="link-btn small" onClick={() => setEditingGoals(b)}>
+                    {list.length ? 'Edit' : 'Set goals'}
+                  </button>
+                </div>
+              );
+            })}
           </div>
-          {editingGoals && <GoalsEditor onClose={() => setEditingGoals(false)} />}
+          {editingGoals && <GoalsEditor business={editingGoals} onClose={() => setEditingGoals(null)} />}
           <div className="span-2 inline-actions">
             <button type="submit" className="btn small primary" disabled={name.trim() === profile.displayName}>
               Save name
@@ -145,6 +150,8 @@ export default function SettingsPage() {
           <BrokerageDetails key={b} business={b} isAdmin={profile.role === 'admin'} />
         ))}
       </section>
+
+      <AppSettings />
 
       <AskHubSettings isAdmin={profile.role === 'admin'} />
 

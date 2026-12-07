@@ -1,3 +1,5 @@
+import { InstallBanner } from './components/InstallBanner';
+import { NotificationBell } from './components/NotificationBell';
 import { useCallback, useEffect, useState } from 'react';
 import { AskHub } from './components/AskHub';
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom';
@@ -129,6 +131,7 @@ function Shell() {
         <AskHub />
 
         <div className="sidebar-tools">
+          <NotificationBell />
           <ThemeButton />
           <NavLink to="/settings" className={({ isActive }) => `theme-btn${isActive ? ' active' : ''}`} aria-label="Settings" title="Settings">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -151,6 +154,7 @@ function Shell() {
       </aside>
 
       <main className="page">
+        <InstallBanner />
         <Outlet />
       </main>
     </div>

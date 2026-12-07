@@ -1271,3 +1271,41 @@ button.chip-toggle { cursor: pointer; }
   .gw-label { font-size: 12px; }
 }
 .campaign-preview { height: 560px; border-radius: 0 0 8px 8px; }
+.goals-biz { font-weight: 500; color: var(--muted); }
+
+/* ---- Notifications: bell, install banner, settings ---- */
+.bell-btn { position: relative; }
+.bell-count { position: absolute; top: -4px; left: 14px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.bell-panel { position: fixed; left: calc(var(--sidebar-w) + 8px); bottom: 16px; z-index: 60; width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow, 0 12px 32px rgba(0,0,0,.18)); overflow: hidden; }
+.bell-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bell-tools { display: flex; gap: 12px; }
+.bell-empty { padding: 14px; margin: 0; }
+.bell-empty p { margin: 0 0 6px; }
+.bell-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.bell-list li + li { border-top: 1px solid var(--line-soft); }
+.bell-list button { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; background: none; border: 0; padding: 10px 14px; font: inherit; color: var(--text); cursor: pointer; }
+.bell-list button:hover { background: var(--row-hover); }
+.bell-list li.unread button { background: var(--accent-soft); }
+.bell-title { font-weight: 600; }
+.bell-body { white-space: pre-line; font-size: 13px; line-height: 1.45; }
+.install-banner { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: 12px; }
+.install-banner img { border-radius: 8px; flex: none; }
+.ib-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.4; }
+.ib-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+.ok-tag { background: var(--accent-soft); border-color: var(--accent-line); color: var(--success); margin-left: 6px; font-size: 11px; }
+.howto summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.howto ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; }
+#notifications .mailbox-card + .mailbox-card { margin-top: 12px; }
+#notifications .check-field select { margin-left: 4px; }
+.devices { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 640px) {
+  .bell-panel { left: 12px; right: 12px; top: 60px; bottom: auto; width: auto; }
+}
+#notifications .mailbox-card > .btn { align-self: flex-start; }
+/* Narrow phones: the top bar holds the logo, business switch, Ask Hub, bell, theme and settings. */
+@media (max-width: 420px) {
+  .sidebar { gap: 6px; padding-left: 10px; padding-right: 10px; }
+  .business-switch button { padding: 6px 7px; }
+  .sidebar-tools { gap: 4px; }
+  .theme-btn { width: 34px; }
+}

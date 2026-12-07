@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import type { Business } from '../types';
-import type { Goals } from './goals';
+import type { Goals, GoalsByBusiness } from './goals';
+import { DEFAULT_NOTIFY, type NotifyPrefs } from './notifications';
 
 export interface Profile {
   id: string;
@@ -16,8 +17,10 @@ export interface Profile {
   signatureStaging: string;
   /** An AI agent (e.g. Muse) working through Hub's MCP server: it can't sign in or be assigned work. */
   isAgent: boolean;
-  /** Daily productivity goals (see lib/goals.ts). */
-  goals: Goals;
+  /** Daily productivity goals for each business (see lib/goals.ts). */
+  goals: GoalsByBusiness;
+  /** Which notifications they want, and when. */
+  notify: NotifyPrefs;
 }
 
 /** The signature for emails about one business. */
@@ -34,8 +37,10 @@ interface SessionValue {
   rename: (name: string) => Promise<string>;
   /** Saves the signed-in user's email signature for one business. Returns an error message, or '' on success. */
   saveSignature: (signature: string, business: Business) => Promise<string>;
-  /** Saves the signed-in user's daily goals. Returns an error message, or '' on success. */
-  saveGoals: (goals: Goals) => Promise<string>;
+  /** Saves the signed-in user's daily goals for one business. Returns an error message, or '' on success. */
+  saveGoals: (business: Business, goals: Goals) => Promise<string>;
+  /** Saves the signed-in user's notification choices. */
+  saveNotify: (notify: NotifyPrefs) => Promise<string>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -49,7 +54,8 @@ interface ProfileRow {
   signature: string;
   signature_staging: string;
   is_agent: boolean;
-  goals: Goals | null;
+  goals: GoalsByBusiness | null;
+  notify: Partial<NotifyPrefs> | null;
 }
 
 const fromRow = (r: ProfileRow): Profile => ({
@@ -62,6 +68,7 @@ const fromRow = (r: ProfileRow): Profile => ({
   signatureStaging: r.signature_staging ?? '',
   isAgent: !!r.is_agent,
   goals: r.goals ?? {},
+  notify: { ...DEFAULT_NOTIFY, ...(r.notify ?? {}) },
 });
 
 /** Loads the signed-in user's profile and the team list, and remembers the business switch per user. */
@@ -73,7 +80,7 @@ export function SessionProvider({ session, children }: { session: Session; child
   useEffect(() => {
     supabase
       .from('profiles')
-      .select('id, email, display_name, role, current_business, signature, signature_staging, is_agent, goals')
+      .select('id, email, display_name, role, current_business, signature, signature_staging, is_agent, goals, notify')
       .order('display_name')
       .then(({ data, error }) => {
         if (error) return setError(error.message);
@@ -99,10 +106,19 @@ export function SessionProvider({ session, children }: { session: Session; child
     return '';
   };
 
-  const saveGoals = async (goals: Goals) => {
-    const { error: e } = await supabase.from('profiles').update({ goals }).eq('id', session.user.id);
+  const saveGoals = async (b: Business, goals: Goals) => {
+    const me = people?.find((p) => p.id === session.user.id);
+    const all: GoalsByBusiness = { ...(me?.goals ?? {}), [b]: goals };
+    const { error: e } = await supabase.from('profiles').update({ goals: all }).eq('id', session.user.id);
     if (e) return e.message;
-    setPeople((prev) => prev?.map((p) => (p.id === session.user.id ? { ...p, goals } : p)) ?? prev);
+    setPeople((prev) => prev?.map((p) => (p.id === session.user.id ? { ...p, goals: all } : p)) ?? prev);
+    return '';
+  };
+
+  const saveNotify = async (notify: NotifyPrefs) => {
+    const { error: e } = await supabase.from('profiles').update({ notify }).eq('id', session.user.id);
+    if (e) return e.message;
+    setPeople((prev) => prev?.map((p) => (p.id === session.user.id ? { ...p, notify } : p)) ?? prev);
     return '';
   };
 
@@ -143,10 +159,11 @@ export function SessionProvider({ session, children }: { session: Session; child
     signatureStaging: '',
     isAgent: false,
     goals: {},
+    notify: DEFAULT_NOTIFY,
   };
 
   return (
-    <SessionContext.Provider value={{ session, profile, people, business, setBusiness, rename, saveSignature, saveGoals }}>{children}</SessionContext.Provider>
+    <SessionContext.Provider value={{ session, profile, people, business, setBusiness, rename, saveSignature, saveGoals, saveNotify }}>{children}</SessionContext.Provider>
   );
 }
 

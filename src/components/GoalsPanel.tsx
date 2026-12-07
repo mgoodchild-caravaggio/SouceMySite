@@ -13,6 +13,7 @@ import {
   type Goals,
 } from '../lib/goals';
 import { useSession } from '../lib/session';
+import type { Business } from '../types';
 
 type View = 'today' | 'week' | 'last';
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -20,9 +21,10 @@ const pct = (done: number, target: number) => (target > 0 ? Math.min(100, Math.r
 
 /** Dashboard: progress toward the signed-in person's daily goals, and this week's and last week's summaries. */
 export function GoalsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { profile } = useSession();
-  const goals = profile.goals;
-  const counts = useGoalCounts(profile.id, refreshKey);
+  const { profile, business } = useSession();
+  // Goals and their counts are kept separately for each business (the one picked in the sidebar).
+  const goals = profile.goals[business] ?? {};
+  const counts = useGoalCounts(profile.id, business, refreshKey);
   const [view, setView] = useState<View>('today');
   const [editing, setEditing] = useState(false);
   const today = localDay();
@@ -37,8 +39,10 @@ export function GoalsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
     return (
       <section className="panel goals-panel goals-empty">
         <div>
-          <h2>Daily goals</h2>
-          <span className="muted small">Set targets like 5 calls and 6 emails a day, and Hub shows your progress here with a weekly summary.</span>
+          <h2>Daily goals · {business}</h2>
+          <span className="muted small">
+            Set targets like 5 calls and 6 emails a day for {business}, and Hub shows your progress here with a weekly summary. Each business has its own goals.
+          </span>
         </div>
         <button type="button" className="btn small primary" onClick={() => setEditing(true)}>
           Set goals
@@ -57,6 +61,7 @@ export function GoalsPanel({ refreshKey = 0 }: { refreshKey?: number }) {
       <div className="panel-head">
         <h2>
           {view === 'today' ? 'Today’s goals' : view === 'week' ? 'This week' : 'Last week'}
+          <span className="goals-biz"> · {business}</span>
           {view === 'today' && counts && isGoalDay && (
             <span className={`goals-score ${metToday === metrics.length ? 'all' : ''}`}>
               {metToday === metrics.length ? 'All met' : `${metToday} of ${metrics.length} met`}
@@ -196,13 +201,15 @@ function WeekView({
   );
 }
 
-/** Set daily targets; blank means no goal for that. */
-export function GoalsEditor({ onClose }: { onClose: () => void }) {
-  const { profile, saveGoals } = useSession();
+/** Set one business's daily targets; blank means no goal for that. */
+export function GoalsEditor({ business: forBusiness, onClose }: { business?: Business; onClose: () => void }) {
+  const { profile, business: sidebar, saveGoals } = useSession();
+  const business = forBusiness ?? sidebar;
+  const current = profile.goals[business] ?? {};
   const [draft, setDraft] = useState<Record<string, string>>(() =>
-    Object.fromEntries(GOAL_METRICS.map((m) => [m.kind, profile.goals[m.kind] ? String(profile.goals[m.kind]) : ''])),
+    Object.fromEntries(GOAL_METRICS.map((m) => [m.kind, current[m.kind] ? String(current[m.kind]) : ''])),
   );
-  const [weekdaysOnly, setWeekdaysOnly] = useState(profile.goals.weekdaysOnly ?? true);
+  const [weekdaysOnly, setWeekdaysOnly] = useState(current.weekdaysOnly ?? true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -214,7 +221,7 @@ export function GoalsEditor({ onClose }: { onClose: () => void }) {
       if (n > 0) goals[m.kind] = n;
     }
     setSaving(true);
-    const err = await saveGoals(goals);
+    const err = await saveGoals(business, goals);
     setSaving(false);
     if (err) setError(err);
     else onClose();
@@ -222,7 +229,7 @@ export function GoalsEditor({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog
-      title="Your daily goals"
+      title={`Your daily goals · ${business}`}
       onClose={onClose}
       footer={
         <>
@@ -236,8 +243,8 @@ export function GoalsEditor({ onClose }: { onClose: () => void }) {
       }
     >
       <p className="muted small">
-        How many of each you aim for in a day. Leave one blank for no goal. Progress counts what you do in Hub: calls and notes you log, emails you send or log,
-        meetings you book or log, follow-ups you mark done and contacts you add.
+        How many of each you aim for in a day in {business}. Leave one blank for no goal. Progress counts what you do in Hub with {business} contacts:
+        calls and notes you log, emails you send or log, meetings you book or log, follow-ups you mark done and contacts you add.
       </p>
       <div className="goal-inputs">
         {GOAL_METRICS.map((m) => (

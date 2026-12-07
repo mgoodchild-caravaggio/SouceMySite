@@ -12,3 +12,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     {window.location.pathname === '/unsubscribe' ? <UnsubscribePage /> : <AuthGate>{(session) => <App session={session} />}</AuthGate>}
   </React.StrictMode>,
 );
+
+// Lets Hub be installed as an app and receive push notifications (public/sw.js).
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}

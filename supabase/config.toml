@@ -456,3 +456,7 @@ verify_jwt = false
 # AI agents (e.g. Muse) call Hub's MCP server with a Hub access key, not a user session.
 [functions.hub-mcp]
 verify_jwt = false
+
+# Called every hour by the scheduled job with the shared worker secret, not a user session.
+[functions.notify-worker]
+verify_jwt = false
