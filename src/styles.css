@@ -1270,3 +1270,4 @@ button.chip-toggle { cursor: pointer; }
   .goal-week { grid-template-columns: minmax(58px, 1fr) repeat(var(--days), minmax(24px, 1fr)) minmax(44px, auto); gap: 3px; }
   .gw-label { font-size: 12px; }
 }
+.campaign-preview { height: 560px; border-radius: 0 0 8px 8px; }

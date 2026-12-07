@@ -102,9 +102,74 @@ export function oneClickUrl(token: string) {
   return `${FUNCTIONS_URL()}/unsubscribe?t=${token}`;
 }
 
-/** Builds the HTML and plain-text versions, with the sender's signature and the CASL footer. */
-export function render(opts: { subject: string; body: string; signature: string; org: OrgSettings; values: Record<string, string>; unsubUrl: string }) {
+const decode = (s: string) =>
+  s
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&rsquo;|&lsquo;/g, "'")
+    .replace(/&rdquo;|&ldquo;/g, '"')
+    .replace(/&mdash;/g, '—')
+    .replace(/&ndash;/g, '–')
+    .replace(/&hellip;/g, '…')
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+
+/** Readable text of an HTML email, for its plain-text part. */
+export function textFromHtml(html: string) {
+  return decode(
+    html
+      .replace(/<(head|style|script|title)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|tr|h\d|li|table)>/gi, '\n')
+      .replace(/<a\b[^>]*href=["'](https?:[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, text) => {
+        const t = text.replace(/<[^>]+>/g, '').trim();
+        return t && !href.includes(t) ? `${t} (${href})` : t || href;
+      })
+      .replace(/<[^>]+>/g, ''),
+  )
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** A formatted email filled in for one person: {{fields}} and the common [First Name]-style placeholders. */
+function fillHtml(html: string, values: Record<string, string>) {
+  return html
+    .replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => (k in values ? esc(values[k]) : m))
+    .replace(/\[\s*first\s*name\s*\]/gi, () => esc(values.first_name || 'there'))
+    .replace(/\[\s*(full\s*name|name)\s*\]/gi, () => esc(values.full_name || 'there'))
+    .replace(/\[\s*company\s*\]/gi, () => esc(values.company || ''));
+}
+
+/** Removes anything that could run code: scripts, frames, forms, event handlers, javascript: links. */
+function cleanHtml(html: string) {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|iframe|object|noscript|template)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<\/?(script|iframe|object|embed|form|input|button|textarea|select|base|link)\b[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*(["'])\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"');
+}
+
+/**
+ * Builds the HTML and plain-text versions with the CASL footer. A plain campaign also gets the sender's
+ * signature; a formatted one (html) is sent as designed, filled in for the person, with the footer added.
+ */
+export function render(opts: { subject: string; body: string; html?: string | null; signature: string; org: OrgSettings; values: Record<string, string>; unsubUrl: string }) {
   const subject = fill(opts.subject, opts.values);
+  const footerText = `${opts.org.brokerage_name} · ${opts.org.mailing_address} · ${opts.org.contact_line}`;
+  if (opts.html) {
+    if (/src\s*=\s*["']data:/i.test(opts.html)) throw new Error('This email has pictures that weren’t uploaded. Open the campaign and save it again.');
+    const designed = cleanHtml(fillHtml(opts.html, opts.values));
+    const footer = `<div style="max-width:600px;margin:0 auto;padding:16px 20px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#5f6b78;text-align:center">${esc(opts.org.brokerage_name)} · ${esc(opts.org.mailing_address)} · ${linkify(opts.org.contact_line)}<br>You're receiving this because of your past dealings or inquiries with us. <a href="${opts.unsubUrl}" style="color:#5f6b78">Unsubscribe</a>.</div>`;
+    const html = /<\/body>/i.test(designed) ? designed.replace(/<\/body>/i, `${footer}</body>`) : `<!doctype html><html><body style="margin:0;padding:0">${designed}${footer}</body></html>`;
+    const text = `${textFromHtml(designed)}\n\n--\n${footerText}\nUnsubscribe: ${opts.unsubUrl}`;
+    return { subject, html, text };
+  }
   const body = fill(opts.body, opts.values);
   const paragraphs = body.split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${linkify(p).replace(/\n/g, '<br>')}</p>`).join('');
   const sig = opts.signature.trim() ? `<p style="margin:18px 0 0">${linkify(opts.signature.trim()).replace(/\n/g, '<br>')}</p>` : '';
@@ -178,6 +243,7 @@ export async function processQueued(db: SupabaseClient, campaignId: string, max 
     const msg = render({
       subject: campaign.subject,
       body: campaign.body,
+      html: campaign.html,
       signature: sender.signature,
       org: org!,
       values: mergeValues(c, sender.name),

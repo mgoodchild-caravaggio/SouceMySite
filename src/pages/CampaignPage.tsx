@@ -22,6 +22,7 @@ import {
   type Stage,
 } from '../lib/campaigns';
 import { displayName, formatDate } from '../lib/filters';
+import { beforeBodyEnd, campaignFooterHtml, fillHtml, hostEmbeddedImages, htmlFromPaste, htmlToText, leftoverPlaceholders, readHtmlFile } from '../lib/htmlEmail';
 import { connectionFor, useOutlookConnections } from '../lib/outlook';
 import { signatureFor, useSession } from '../lib/session';
 import { useContacts } from '../lib/store';
@@ -74,6 +75,9 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
   const [sampleId, setSampleId] = useState('');
   const [showList, setShowList] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // Formatted campaigns: "Edit HTML" shows the code (fields are inserted there); otherwise the preview shows it.
+  const [editingSource, setEditingSource] = useState(false);
 
   const canEdit = initial.createdBy === profile.id || profile.role === 'admin';
   const isAdmin = profile.role === 'admin';
@@ -115,29 +119,55 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
   // Staging replies go to the sender's Staging mailbox; Real Estate replies to their Hub address.
   const replyTo = c.business === 'Staging' ? connectionFor(connections, sender.id, 'Staging')?.mailbox : sender.email;
   const sample = audience.included.find((x) => x.id === sampleId) ?? audience.included[0];
-  const preview = previewEmail(c, sample ? mergeValues(sample, sender.displayName) : mergeValues({ firstName: 'Alex', lastName: 'Sample', company: 'tbd', title: '', regions: [], properties: [] } as never, sender.displayName), senderSignature);
-  const typos = unknownFields(`${c.subject}\n${c.body}`);
+  const sampleValues = sample ? mergeValues(sample, sender.displayName) : mergeValues({ firstName: 'Alex', lastName: 'Sample', company: 'tbd', title: '', regions: [], properties: [] } as never, sender.displayName);
+  const preview = previewEmail(c, sampleValues, senderSignature);
+  const typos = unknownFields(`${c.subject}\n${c.html ?? c.body}`);
+  const formatted = c.html != null;
+  // The formatted email as this recipient gets it, with the company footer and unsubscribe link.
+  const filledHtml = formatted ? fillHtml(c.html!, sampleValues).html : '';
+  const footerText = org && footerReady(org) ? `${org.brokerageName} · ${org.mailingAddress} · ${org.contactLine}` : '[Company name · mailing address · phone or website]';
+  const previewHtml = formatted ? beforeBodyEnd(filledHtml, campaignFooterHtml(footerText.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]!), '#')) : '';
+  const leftovers = formatted ? leftoverPlaceholders(filledHtml) : [];
+  const hasMessage = !!(c.html ?? c.body).trim();
+
+  const applyHtml = (html: string) => {
+    setC((x) => ({ ...x, html }));
+    setEditingSource(false);
+  };
 
   const set = <K extends keyof Campaign>(k: K, v: Campaign[K]) => setC((x) => ({ ...x, [k]: v }));
   const setAud = <K extends keyof Audience>(k: K) => (v: Audience[K]) => setC((x) => ({ ...x, audience: { ...x.audience, [k]: v } }));
 
   async function save() {
-    const err = await saveCampaign(c);
+    let next = c;
+    if (c.html != null) {
+      // Pictures go to the public picture store once; the text version is kept for email apps that show text only.
+      try {
+        const html = await hostEmbeddedImages(c.html);
+        next = { ...c, html, body: htmlToText(html) };
+      } catch (e) {
+        setMsg({ kind: 'error', text: (e as Error).message });
+        return false;
+      }
+    }
+    const err = await saveCampaign(next);
     if (err) {
       setMsg({ kind: 'error', text: `Couldn't save: ${err}` });
       return false;
     }
-    setSaved(c);
+    setC(next);
+    setSaved(next);
     return true;
   }
 
   const insertField = (key: string) => {
+    if (formatted && !editingSource) return setMsg({ kind: 'error', text: 'To add a field to a formatted email, click Edit HTML first, or type [First Name] where it should go.' });
     const el = bodyRef.current;
     if (!el) return;
     const token = `{{${key}}}`;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? start;
-    set('body', el.value.slice(0, start) + token + el.value.slice(end));
+    set(formatted ? 'html' : 'body', el.value.slice(0, start) + token + el.value.slice(end));
     requestAnimationFrame(() => {
       el.focus();
       el.setSelectionRange(start + token.length, start + token.length);
@@ -147,6 +177,7 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
   async function test() {
     setMsg(null);
     if (typos.length) return setMsg({ kind: 'error', text: `Fix {{${typos.join('}}, {{')}}} first.` });
+    if (leftovers.length) return setMsg({ kind: 'error', text: `The email still has ${leftovers.join(', ')} in it. Replace ${leftovers.length === 1 ? 'it' : 'them'} first.` });
     setBusy('test');
     try {
       if (dirty && !(await save())) return;
@@ -177,7 +208,8 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
     !footerReady(org) && `${c.business} company details (Settings)`,
     connections !== null && !replyTo && `${sender.displayName}'s Staging mailbox (Settings → Outlook)`,
     !c.subject.trim() && 'a subject',
-    !c.body.trim() && 'a message',
+    !hasMessage && 'a message',
+    leftovers.length > 0 && `${leftovers.join(', ')} replaced`,
     typos.length > 0 && 'valid merge fields',
     audience.included.length === 0 && 'at least one recipient with consent',
   ].filter(Boolean) as string[];
@@ -311,7 +343,8 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
                   disabled={!canEdit}
                   onChange={(e) => {
                     const t = templates?.find((x) => x.id === e.target.value);
-                    if (t) setC((x) => ({ ...x, subject: t.subject, body: t.body }));
+                    if (t) setC((x) => ({ ...x, subject: t.subject, body: t.body, html: t.html }));
+                    setEditingSource(false);
                   }}
                 >
                   <option value="">Choose…</option>
@@ -337,13 +370,90 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
                 ))}
               </div>
             </div>
-            <label className="field">
-              <span>Message</span>
-              <textarea ref={bodyRef} rows={12} value={c.body} disabled={!canEdit} onChange={(e) => set('body', e.target.value)} />
-            </label>
+            {!formatted ? (
+              <label className="field">
+                <span className="message-label">
+                  Message
+                  {canEdit && (
+                    <span className="muted small">
+                      Paste a formatted email here, or{' '}
+                      <button type="button" className="link-btn small" onClick={() => fileInput.current?.click()}>
+                        use an HTML file
+                      </button>
+                    </span>
+                  )}
+                </span>
+                <textarea
+                  ref={bodyRef}
+                  rows={12}
+                  value={c.body}
+                  disabled={!canEdit}
+                  onChange={(e) => set('body', e.target.value)}
+                  onPaste={(e) => {
+                    const html = htmlFromPaste(e.clipboardData, c.body);
+                    if (html == null) return;
+                    e.preventDefault();
+                    applyHtml(html);
+                  }}
+                />
+              </label>
+            ) : (
+              <div className="field">
+                <span className="message-label">
+                  Formatted email
+                  {canEdit && (
+                    <span className="html-actions">
+                      <button type="button" className="link-btn small" onClick={() => setEditingSource((v) => !v)}>
+                        {editingSource ? 'Hide HTML' : 'Edit HTML'}
+                      </button>
+                      <button type="button" className="link-btn small" onClick={() => fileInput.current?.click()}>
+                        Use another file
+                      </button>
+                      <button
+                        type="button"
+                        className="link-btn small"
+                        onClick={() => {
+                          setC((x) => ({ ...x, body: x.html ? htmlToText(x.html) : x.body, html: undefined }));
+                          setEditingSource(false);
+                        }}
+                      >
+                        Switch to plain text
+                      </button>
+                    </span>
+                  )}
+                </span>
+                {editingSource ? (
+                  <textarea ref={bodyRef} className="html-source" rows={14} spellCheck={false} value={c.html} disabled={!canEdit} onChange={(e) => set('html', e.target.value)} />
+                ) : (
+                  <p className="muted small">
+                    Shown in the preview as each person will get it: [First Name] and {'{{fields}}'} are filled in, and the company details and unsubscribe
+                    link are added at the bottom. Pictures are stored once and linked, so each email stays small. Formatted emails go without your
+                    signature, since they have their own sign-off.
+                  </p>
+                )}
+                {leftovers.length > 0 && <p className="notice warn small">Still to replace: {leftovers.join(', ')}.</p>}
+              </div>
+            )}
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".html,.htm,text/html"
+              hidden
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                try {
+                  applyHtml(await readHtmlFile(f));
+                } catch (err) {
+                  setMsg({ kind: 'error', text: (err as Error).message });
+                }
+              }}
+            />
             {typos.length > 0 && <p className="field-error">Hub doesn't know {`{{${typos.join('}}, {{')}}}`}. Use the field buttons.</p>}
             <p className="muted small">
-              {sender.displayName}'s {c.business} signature, the company details and an unsubscribe link are added automatically.{' '}
+              {formatted ? 'The company details and an unsubscribe link are' : `${sender.displayName}'s ${c.business} signature, the company details and an unsubscribe link are`} added
+              automatically.{' '}
               {replyTo ? `Replies go to ${replyTo}.` : connections !== null ? `${sender.displayName} hasn't connected a Staging mailbox yet, so replies would have nowhere to go.` : ''}
             </p>
           </section>
@@ -373,6 +483,9 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
                 </div>
                 <div className="ep-subject">{preview.subject || <span className="muted">(no subject)</span>}</div>
               </div>
+              {formatted ? (
+                <iframe className="html-preview campaign-preview" title="Email preview" sandbox="" srcDoc={previewHtml} />
+              ) : (
               <div className="ep-body">
                 {preview.body ? preview.body.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>) : <p className="muted">Your message will appear here.</p>}
                 {preview.signature && <p className="ep-sig">{preview.signature}</p>}
@@ -382,13 +495,14 @@ function Editor({ initial, onStarted }: { initial: Campaign; onStarted: () => vo
                   You're receiving this because of your past dealings or inquiries with us. <u>Unsubscribe</u>.
                 </div>
               </div>
+              )}
             </div>
           </section>
 
           <section className="panel">
             <h2>3. Send</h2>
             <div className="inline-actions">
-              <button type="button" className="btn" onClick={test} disabled={!!busy || !footerReady(org) || !c.subject.trim() || !c.body.trim()}>
+              <button type="button" className="btn" onClick={test} disabled={!!busy || !footerReady(org) || !c.subject.trim() || !hasMessage}>
                 {busy === 'test' ? 'Sending test…' : `Send a test to me`}
               </button>
               <span className="muted small">Goes to {profile.email}</span>

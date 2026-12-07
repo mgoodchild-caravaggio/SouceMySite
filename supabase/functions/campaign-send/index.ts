@@ -29,7 +29,7 @@ Deno.serve(
     if (b.action === 'send' && !isAdmin) throw new HttpError(403, 'Only admins can send campaigns. Save it and ask an admin to send it.');
     const problem = orgProblem(org, campaign.business);
     if (problem) throw new HttpError(409, problem);
-    if (!campaign.subject.trim() || !campaign.body.trim()) throw new HttpError(400, 'Add a subject and message first');
+    if (!campaign.subject.trim() || !(campaign.html ?? campaign.body).trim()) throw new HttpError(400, 'Add a subject and message first');
     const sender = await senderFor(db, campaign.business, campaign.sender_id ?? user.id).catch((e) => {
       throw new HttpError(409, e.message);
     });
@@ -46,6 +46,7 @@ Deno.serve(
       const msg = render({
         subject: campaign.subject,
         body: campaign.body,
+        html: campaign.html,
         signature: sender.signature,
         org: org!,
         values: mergeValues(sample, sender.name),

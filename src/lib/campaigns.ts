@@ -61,6 +61,8 @@ export interface Campaign {
   name: string;
   subject: string;
   body: string;
+  /** A formatted (HTML) campaign email; body is then its plain-text version. */
+  html?: string;
   senderId?: string;
   audience: Audience;
   status: CampaignStatus;
@@ -101,6 +103,7 @@ interface CampaignRow {
   name: string;
   subject: string;
   body: string;
+  html: string | null;
   sender_id: string | null;
   audience: Partial<Audience>;
   status: CampaignStatus;
@@ -123,6 +126,7 @@ const fromRow = (r: CampaignRow): Campaign => ({
   name: r.name,
   subject: r.subject,
   body: r.body,
+  html: r.html ?? undefined,
   senderId: r.sender_id ?? undefined,
   audience: { ...EMPTY_AUDIENCE, ...r.audience },
   status: r.status,
@@ -226,7 +230,7 @@ export async function createMemberBlast(parent: Campaign, senderId: string): Pro
 export async function saveCampaign(c: Campaign): Promise<string> {
   const { error } = await supabase
     .from('campaigns')
-    .update({ name: c.name.trim() || 'Untitled campaign', subject: c.subject, body: c.body, sender_id: c.senderId ?? null, audience: c.audience })
+    .update({ name: c.name.trim() || 'Untitled campaign', subject: c.subject, body: c.body, html: c.html ?? null, sender_id: c.senderId ?? null, audience: c.audience })
     .eq('id', c.id);
   return error?.message ?? '';
 }

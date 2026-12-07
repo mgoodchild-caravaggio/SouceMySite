@@ -65,3 +65,38 @@ export async function readHtmlFile(f: File) {
   if (f.size > 4 * 1024 * 1024) throw new Error(`${f.name} is too big (the limit is 4 MB, pictures included).`);
   return f.text();
 }
+
+/**
+ * For campaign blasts: uploads embedded (data:) pictures once to the public email-images store, named by
+ * their content, and links to them, so each of hundreds of emails stays small. Returns the new HTML.
+ */
+export async function hostEmbeddedImages(html: string): Promise<string> {
+  const { supabase } = await import('./supabase');
+  const found = [...html.matchAll(/(["'])data:(image\/(png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=\s]+)\1/gi)];
+  if (!found.length) return html;
+  let out = html;
+  const done = new Map<string, string>();
+  for (const m of found) {
+    const whole = m[0].slice(1, -1);
+    if (done.has(whole)) continue;
+    const b64 = m[4].replace(/\s+/g, '');
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const ext = m[3].toLowerCase().replace('jpeg', 'jpg');
+    const path = `${hash.slice(0, 32)}.${ext}`;
+    const { error } = await supabase.storage.from('email-images').upload(path, new Blob([bytes], { type: m[2].toLowerCase() }), { upsert: false, cacheControl: '31536000' });
+    // The same picture uploaded before is fine: it has the same name.
+    if (error && !/exists|duplicate/i.test(error.message)) throw new Error(`Couldn't upload a picture: ${error.message}`);
+    done.set(whole, supabase.storage.from('email-images').getPublicUrl(path).data.publicUrl);
+  }
+  for (const [data, url] of done) out = out.split(data).join(url);
+  return out;
+}
+
+/** The CASL footer under a formatted campaign email (mirrors the server's render). */
+export function campaignFooterHtml(footer: string, unsubUrl: string) {
+  return `<div style="max-width:600px;margin:0 auto;padding:16px 20px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#5f6b78;text-align:center">${footer}<br>You're receiving this because of your past dealings or inquiries with us. <a href="${unsubUrl}" style="color:#5f6b78">Unsubscribe</a>.</div>`;
+}
+
+/** Puts a block just before </body>, or at the end. */
+export const beforeBodyEnd = (html: string, block: string) => (/<\/body>/i.test(html) ? html.replace(/<\/body>/i, `${block}</body>`) : html + block);
