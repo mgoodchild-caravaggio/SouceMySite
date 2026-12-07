@@ -1309,3 +1309,5 @@ button.chip-toggle { cursor: pointer; }
   .sidebar-tools { gap: 4px; }
   .theme-btn { width: 34px; }
 }
+.notify-group { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+#notifications .check-field { align-items: flex-start; }

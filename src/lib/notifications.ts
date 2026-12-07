@@ -15,8 +15,38 @@ export interface NotifyPrefs {
   weekly: boolean;
   /** Friday afternoon (at the daily hour, about this week) or Monday at 8 am (about last week). */
   weeklyWhen: 'fri' | 'mon';
+  /** "5 days in a row with every goal met", at the daily hour on milestones. */
+  streaks: boolean;
+  /** Weekday mornings: how many follow-ups are due today and overdue. */
+  followups: boolean;
+  followupsHour: number;
+  /** A reminder before meetings booked in Hub. */
+  meetings: boolean;
+  meetingMinutes: number;
+  /** A blast they sent has finished; its opens and clicks a day later. */
+  campaigns: boolean;
+  /** Research they started has finished. */
+  research: boolean;
+  /** Someone assigned them a contact. */
+  assigned: boolean;
+  /** An hourly roundup of an AI agent's (Muse's) changes to their contacts. */
+  agent: boolean;
 }
-export const DEFAULT_NOTIFY: NotifyPrefs = { daily: true, dailyHour: 17, weekly: true, weeklyWhen: 'fri' };
+export const DEFAULT_NOTIFY: NotifyPrefs = {
+  daily: true,
+  dailyHour: 17,
+  weekly: true,
+  weeklyWhen: 'fri',
+  streaks: false,
+  followups: false,
+  followupsHour: 8,
+  meetings: false,
+  meetingMinutes: 15,
+  campaigns: false,
+  research: false,
+  assigned: false,
+  agent: false,
+};
 
 export interface Notification {
   id: string;

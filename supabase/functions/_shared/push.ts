@@ -26,7 +26,10 @@ export interface Note {
 export async function notify(db: SupabaseClient, userId: string, n: Note): Promise<{ added: boolean; pushed: number; failed: number }> {
   const { data: rows, error } = await db
     .from('notifications')
-    .upsert({ user_id: userId, kind: n.kind, period: n.period, title: n.title, body: n.body, url: n.url ?? '/' }, { onConflict: 'user_id,kind,period', ignoreDuplicates: true })
+    .upsert(
+      { user_id: userId, kind: n.kind, period: n.period, title: n.title, body: n.body, url: n.url ?? '/', pushed_at: new Date().toISOString() },
+      { onConflict: 'user_id,kind,period', ignoreDuplicates: true },
+    )
     .select('id');
   if (error) throw error;
   if (!rows?.length) return { added: false, pushed: 0, failed: 0 };
@@ -59,4 +62,16 @@ export async function pushTo(db: SupabaseClient, userId: string, payload: { titl
     }
   }
   return { pushed, failed };
+}
+
+/** Pushes notifications the database made (e.g. "Assigned to you") that haven't gone out yet. */
+export async function pushPending(db: SupabaseClient) {
+  const since = new Date(Date.now() - 2 * 3600_000).toISOString();
+  const { data } = await db.from('notifications').select('id, user_id, kind, period, title, body, url').is('pushed_at', null).gte('created_at', since).limit(200);
+  let pushed = 0;
+  for (const n of data ?? []) {
+    await db.from('notifications').update({ pushed_at: new Date().toISOString() }).eq('id', n.id);
+    pushed += (await pushTo(db, n.user_id, { title: n.title, body: n.body, url: n.url, tag: `${n.kind}:${n.period}` })).pushed;
+  }
+  return { pending: data?.length ?? 0, pushed };
 }

@@ -176,6 +176,7 @@ export function AppSettings() {
 
       <div className="mailbox-card">
         <h3>3. Choose your notifications</h3>
+        <h4 className="notify-group">Goals</h4>
         <p className="muted small">These show in the bell in Hub, and on every device where notifications are on. Times are Toronto time.</p>
         <label className="check-field">
           <input type="checkbox" checked={prefs.daily} onChange={(e) => savePrefs({ daily: e.target.checked })} />
@@ -198,6 +199,64 @@ export function AppSettings() {
               <option value="fri">Friday afternoon (with the daily one)</option>
               <option value="mon">Monday at 8:00 a.m. (about last week)</option>
             </select>
+          </span>
+        </label>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.streaks} onChange={(e) => savePrefs({ streaks: e.target.checked })} />
+          <span>
+            <strong>Streaks</strong>: “5 days in a row with every goal met”, on milestones (3, 5, 10 days…), with the daily summary
+          </span>
+        </label>
+        <h4 className="notify-group">Your work</h4>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.followups} onChange={(e) => savePrefs({ followups: e.target.checked })} />
+          <span>
+            <strong>Morning follow-ups</strong>: “You have 4 follow-ups today, 2 overdue”, weekdays at{' '}
+            <select value={prefs.followupsHour} aria-label="Follow-ups time" onChange={(e) => savePrefs({ followupsHour: Number(e.target.value) })}>
+              {[6, 7, 8, 9, 10].map((h) => (
+                <option key={h} value={h}>
+                  {hourLabel(h)}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.meetings} onChange={(e) => savePrefs({ meetings: e.target.checked })} />
+          <span>
+            <strong>Meeting reminders</strong>: before calls, meetings and site visits booked in Hub, with the contact’s name and a link to them,{' '}
+            <select value={prefs.meetingMinutes} aria-label="Minutes before" onChange={(e) => savePrefs({ meetingMinutes: Number(e.target.value) })}>
+              {[10, 15, 30, 60].map((m) => (
+                <option key={m} value={m}>
+                  {m === 60 ? '1 hour' : `${m} minutes`} before
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.assigned} onChange={(e) => savePrefs({ assigned: e.target.checked })} />
+          <span>
+            <strong>Assigned to you</strong>: when someone assigns you a contact or prospect
+          </span>
+        </label>
+        <h4 className="notify-group">Results</h4>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.campaigns} onChange={(e) => savePrefs({ campaigns: e.target.checked })} />
+          <span>
+            <strong>Campaign finished</strong>: how many emails went out, then the opens and clicks a day later
+          </span>
+        </label>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.research} onChange={(e) => savePrefs({ research: e.target.checked })} />
+          <span>
+            <strong>Research done</strong>: “12 new leads in Durham to review”
+          </span>
+        </label>
+        <label className="check-field">
+          <input type="checkbox" checked={prefs.agent} onChange={(e) => savePrefs({ agent: e.target.checked })} />
+          <span>
+            <strong>AI agent changes</strong>: an hourly roundup of what Muse (or another agent) changed on your contacts{profile.role === 'admin' ? ', and on contacts with no owner' : ''}
           </span>
         </label>
         {saved && <span className="muted small">{saved}</span>}
