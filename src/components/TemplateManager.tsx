@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
+import { htmlFromPaste, htmlToText, readHtmlFile } from '../lib/htmlEmail';
 import { Confirm, Dialog } from './Dialog';
 import { formatDate } from '../lib/filters';
 import { useSession } from '../lib/session';
 import { MERGE_FIELDS, unknownFields, useTemplates, type EmailTemplate } from '../lib/templates';
 
-type Draft = Pick<EmailTemplate, 'name' | 'subject' | 'body' | 'shared'> & { id?: string };
+type Draft = Pick<EmailTemplate, 'name' | 'subject' | 'body' | 'html' | 'shared'> & { id?: string };
 
 /** Settings section: the team's shared templates and your own, with add, edit and delete. */
 export function TemplateManager() {
@@ -26,7 +27,8 @@ export function TemplateManager() {
         </button>
       </div>
       <p className="muted small">
-        Shared templates are available to everyone; personal ones only to you. Use fields like {'{{first_name}}'} and Hub fills them in for each contact.
+        Shared templates are available to everyone; personal ones only to you. Use fields like {'{{first_name}}'} (or [First Name] in a formatted
+        template) and Hub fills them in for each contact. Paste a formatted email, or use an HTML file, to make a formatted template.
       </p>
       {error && <p className="field-error">{error}</p>}
       {message && <p className="muted small" role="status">{message}</p>}
@@ -39,7 +41,7 @@ export function TemplateManager() {
           {templates.map((t) => (
             <li key={t.id}>
               <div>
-                <strong>{t.name}</strong> {!t.shared && <span className="tag">Personal</span>}
+                <strong>{t.name}</strong> {t.html && <span className="tag">Formatted</span>} {!t.shared && <span className="tag">Personal</span>}
                 <div className="muted small">
                   {t.subject || '(no subject)'} · by {ownerName(t)} · updated {formatDate(t.updatedAt)}
                 </div>
@@ -99,13 +101,37 @@ function TemplateEditor({ draft, isAdmin, onClose, onSave }: { draft: Draft; isA
   const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const subjectRef = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const lastFocused = useRef<'subject' | 'body'>('body');
+  // A formatted template shows a preview; "Edit HTML" shows its code (where fields can be inserted too).
+  const [editingSource, setEditingSource] = useState(false);
+  const formatted = d.html != null;
+
+  const applyHtml = (html: string) => {
+    setD((x) => ({ ...x, html }));
+    setEditingSource(false);
+    setError('');
+  };
+  const loadFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const html = await readHtmlFile(f);
+      setD((x) => ({ ...x, html }));
+      setEditingSource(false);
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   // Insert a {{field}} where the cursor is, in whichever box was used last.
   const insert = (key: string) => {
     const token = `{{${key}}}`;
+    if (formatted && !editingSource && lastFocused.current !== 'subject') {
+      return setError('To add a field to a formatted template, click Edit HTML first, or type [First Name] where it should go.');
+    }
     const el = lastFocused.current === 'subject' ? subjectRef.current : bodyRef.current;
-    const field = lastFocused.current === 'subject' ? 'subject' : 'body';
+    const field = lastFocused.current === 'subject' ? 'subject' : formatted ? 'html' : 'body';
     if (!el) return;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? start;
@@ -119,10 +145,12 @@ function TemplateEditor({ draft, isAdmin, onClose, onSave }: { draft: Draft; isA
 
   async function submit() {
     if (!d.name.trim()) return setError('Give the template a name.');
-    const typos = unknownFields(`${d.subject}\n${d.body}`);
+    const typos = unknownFields(`${d.subject}\n${d.html ?? d.body}`);
     if (typos.length) return setError(`Hub doesn't know {{${typos.join('}}, {{')}}}. Use the field buttons to insert fields.`);
+    if (formatted && !d.html!.trim()) return setError('The formatted email is empty. Paste it again, or switch to plain text.');
     setSaving(true);
-    const err = await onSave(d);
+    // A formatted template keeps a plain-text version too (for campaigns and email apps).
+    const err = await onSave(formatted ? { ...d, body: htmlToText(d.html!) } : { ...d, html: undefined });
     if (err) {
       setError(err);
       setSaving(false);
@@ -164,15 +192,89 @@ function TemplateEditor({ draft, isAdmin, onClose, onSave }: { draft: Draft; isA
             ))}
           </div>
         </div>
-        <label className="field">
-          <span>Message</span>
-          <textarea ref={bodyRef} rows={12} value={d.body} onFocus={() => (lastFocused.current = 'body')} onChange={(e) => setD({ ...d, body: e.target.value })} />
-        </label>
+        {!formatted ? (
+          <label className="field">
+            <span className="message-label">
+              Message
+              <span className="muted small">
+                Paste a formatted email here, or{' '}
+                <button type="button" className="link-btn small" onClick={() => fileInput.current?.click()}>
+                  use an HTML file
+                </button>
+              </span>
+            </span>
+            <textarea
+              ref={bodyRef}
+              rows={12}
+              value={d.body}
+              onFocus={() => (lastFocused.current = 'body')}
+              onChange={(e) => setD({ ...d, body: e.target.value })}
+              onPaste={(e) => {
+                const html = htmlFromPaste(e.clipboardData, d.body);
+                if (html == null) return;
+                e.preventDefault();
+                applyHtml(html);
+              }}
+            />
+          </label>
+        ) : (
+          <div className="field">
+            <span className="message-label">
+              Formatted email
+              <span className="html-actions">
+                <button type="button" className="link-btn small" onClick={() => setEditingSource((v) => !v)}>
+                  {editingSource ? 'Show preview' : 'Edit HTML'}
+                </button>
+                <button type="button" className="link-btn small" onClick={() => fileInput.current?.click()}>
+                  Use another file
+                </button>
+                <button
+                  type="button"
+                  className="link-btn small"
+                  onClick={() => {
+                    setD((x) => ({ ...x, body: x.html ? htmlToText(x.html) : x.body, html: undefined }));
+                    setEditingSource(false);
+                  }}
+                >
+                  Switch to plain text
+                </button>
+              </span>
+            </span>
+            {editingSource ? (
+              <textarea
+                ref={bodyRef}
+                className="html-source"
+                rows={14}
+                spellCheck={false}
+                value={d.html}
+                onFocus={() => (lastFocused.current = 'body')}
+                onChange={(e) => setD({ ...d, html: e.target.value })}
+              />
+            ) : (
+              <iframe className="html-preview" title="Template preview" sandbox="" srcDoc={d.html} />
+            )}
+            <span className="muted small">[First Name] and {'{{fields}}'} are filled in for each contact when you email them.</span>
+          </div>
+        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept=".html,.htm,text/html"
+          hidden
+          onChange={(e) => {
+            loadFile(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
         <label className="check-field">
           <input type="checkbox" checked={d.shared} disabled={!!d.id && d.shared && !isAdmin} onChange={(e) => setD({ ...d, shared: e.target.checked })} />
           <span>Share with the team</span>
         </label>
-        <p className="muted small">Your signature is added automatically when you send, so leave it out of the template.</p>
+        <p className="muted small">
+          {formatted
+            ? 'Formatted emails usually have their own sign-off, so your signature is only added if you tick it when sending.'
+            : 'Your signature is added automatically when you send, so leave it out of the template.'}
+        </p>
         {error && (
           <p className="field-error" role="alert">
             {error}

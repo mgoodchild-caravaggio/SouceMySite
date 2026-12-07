@@ -47,3 +47,21 @@ export function htmlToText(html: string) {
 
 /** Embedded (data:) images, which most email programs block until Hub sends them as inline attachments. */
 export const embeddedImageBytes = (html: string) => [...html.matchAll(/src\s*=\s*["']data:[^;]+;base64,([^"']+)["']/gi)].reduce((n, m) => n + Math.floor((m[1].length * 3) / 4), 0);
+
+/**
+ * What a paste into a message box should become: formatted HTML (from a browser or Word copy, or pasted
+ * HTML code), or null to let the plain text paste happen as usual.
+ */
+export function htmlFromPaste(clipboard: DataTransfer, currentText: string): string | null {
+  const rich = clipboard.getData('text/html');
+  const text = clipboard.getData('text/plain');
+  if (rich && (isRichPaste(rich) || (!currentText.trim() && /<[a-z]/i.test(rich) && /style=/i.test(rich)))) return rich;
+  if (looksLikeHtmlSource(text)) return text;
+  return null;
+}
+
+/** Reads an .html file for a formatted email; throws a readable message when it's too big. */
+export async function readHtmlFile(f: File) {
+  if (f.size > 4 * 1024 * 1024) throw new Error(`${f.name} is too big (the limit is 4 MB, pictures included).`);
+  return f.text();
+}

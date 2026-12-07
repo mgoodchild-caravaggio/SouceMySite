@@ -4,6 +4,7 @@ import { MapContainer, Marker, TileLayer, Tooltip, useMap } from 'react-leaflet'
 import { Link, useNavigate } from 'react-router-dom';
 import { AgendaPanel } from '../components/AgendaPanel';
 import { DaySummary } from '../components/DaySummary';
+import { GoalsPanel } from '../components/GoalsPanel';
 import { slug } from '../components/ProspectCard';
 import { ScheduleDialog } from '../components/ScheduleDialog';
 import { KIND_LABEL, logActivity, useRecentActivity } from '../lib/activities';
@@ -113,6 +114,8 @@ export default function DashboardPage() {
           </span>
         </div>
       </header>
+
+      <GoalsPanel refreshKey={feed.items?.length ? Date.parse(feed.items[0].occurredAt) : 0} />
 
       <div className="dash-grid">
         <div className="dash-col">

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { GoalsEditor } from '../components/GoalsPanel';
 import { TemplateManager } from '../components/TemplateManager';
+import { activeGoals } from '../lib/goals';
 import { footerReady, useOrgSettings } from '../lib/campaigns';
 import { formatDate } from '../lib/filters';
 import { callFunction, connectionFor, connectOutlook, useOutlookConnections, type OutlookConnection } from '../lib/outlook';
@@ -23,6 +25,8 @@ export default function SettingsPage() {
   const [params, setParams] = useSearchParams();
   const [name, setName] = useState(profile.displayName);
   const [nameMsg, setNameMsg] = useState('');
+  const [editingGoals, setEditingGoals] = useState(false);
+  const goalList = activeGoals(profile.goals);
   // Result of the Microsoft round trip (?outlook=connected or ?outlook=error:…, and which mailbox).
   const [returned, setReturned] = useState<{ business: Business; kind: 'ok' | 'error'; text: string } | null>(null);
 
@@ -73,6 +77,18 @@ export default function SettingsPage() {
               {profile.email} · {profile.role === 'admin' ? 'Admin' : 'Member'}
             </div>
           </div>
+          <div className="field span-2">
+            <span>Daily goals</span>
+            <div className="static-field">
+              {goalList.length
+                ? `${goalList.map((m) => `${profile.goals[m.kind]} ${profile.goals[m.kind] === 1 ? m.one : m.many}`).join(', ')} a day${profile.goals.weekdaysOnly ? ' (weekdays)' : ''}`
+                : 'None set'}{' '}
+              <button type="button" className="link-btn small" onClick={() => setEditingGoals(true)}>
+                {goalList.length ? 'Edit' : 'Set goals'}
+              </button>
+            </div>
+          </div>
+          {editingGoals && <GoalsEditor onClose={() => setEditingGoals(false)} />}
           <div className="span-2 inline-actions">
             <button type="submit" className="btn small primary" disabled={name.trim() === profile.displayName}>
               Save name

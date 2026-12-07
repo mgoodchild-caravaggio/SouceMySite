@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 import type { Business } from '../types';
+import type { Goals } from './goals';
 
 export interface Profile {
   id: string;
@@ -15,6 +16,8 @@ export interface Profile {
   signatureStaging: string;
   /** An AI agent (e.g. Muse) working through Hub's MCP server: it can't sign in or be assigned work. */
   isAgent: boolean;
+  /** Daily productivity goals (see lib/goals.ts). */
+  goals: Goals;
 }
 
 /** The signature for emails about one business. */
@@ -31,6 +34,8 @@ interface SessionValue {
   rename: (name: string) => Promise<string>;
   /** Saves the signed-in user's email signature for one business. Returns an error message, or '' on success. */
   saveSignature: (signature: string, business: Business) => Promise<string>;
+  /** Saves the signed-in user's daily goals. Returns an error message, or '' on success. */
+  saveGoals: (goals: Goals) => Promise<string>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -44,6 +49,7 @@ interface ProfileRow {
   signature: string;
   signature_staging: string;
   is_agent: boolean;
+  goals: Goals | null;
 }
 
 const fromRow = (r: ProfileRow): Profile => ({
@@ -55,6 +61,7 @@ const fromRow = (r: ProfileRow): Profile => ({
   signature: r.signature ?? '',
   signatureStaging: r.signature_staging ?? '',
   isAgent: !!r.is_agent,
+  goals: r.goals ?? {},
 });
 
 /** Loads the signed-in user's profile and the team list, and remembers the business switch per user. */
@@ -66,7 +73,7 @@ export function SessionProvider({ session, children }: { session: Session; child
   useEffect(() => {
     supabase
       .from('profiles')
-      .select('id, email, display_name, role, current_business, signature, signature_staging, is_agent')
+      .select('id, email, display_name, role, current_business, signature, signature_staging, is_agent, goals')
       .order('display_name')
       .then(({ data, error }) => {
         if (error) return setError(error.message);
@@ -89,6 +96,13 @@ export function SessionProvider({ session, children }: { session: Session; child
     const { error: e } = await supabase.from('profiles').update({ display_name: name }).eq('id', session.user.id);
     if (e) return e.message;
     setPeople((prev) => prev?.map((p) => (p.id === session.user.id ? { ...p, displayName: name || p.email } : p)) ?? prev);
+    return '';
+  };
+
+  const saveGoals = async (goals: Goals) => {
+    const { error: e } = await supabase.from('profiles').update({ goals }).eq('id', session.user.id);
+    if (e) return e.message;
+    setPeople((prev) => prev?.map((p) => (p.id === session.user.id ? { ...p, goals } : p)) ?? prev);
     return '';
   };
 
@@ -128,10 +142,11 @@ export function SessionProvider({ session, children }: { session: Session; child
     signature: '',
     signatureStaging: '',
     isAgent: false,
+    goals: {},
   };
 
   return (
-    <SessionContext.Provider value={{ session, profile, people, business, setBusiness, rename, saveSignature }}>{children}</SessionContext.Provider>
+    <SessionContext.Provider value={{ session, profile, people, business, setBusiness, rename, saveSignature, saveGoals }}>{children}</SessionContext.Provider>
   );
 }
 

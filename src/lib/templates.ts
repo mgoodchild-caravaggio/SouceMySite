@@ -8,6 +8,8 @@ export interface EmailTemplate {
   name: string;
   subject: string;
   body: string;
+  /** A formatted (HTML) email; when set, body is its plain-text version. */
+  html?: string;
   shared: boolean;
   ownerId?: string;
   updatedAt: string;
@@ -18,6 +20,7 @@ interface TemplateRow {
   name: string;
   subject: string;
   body: string;
+  html: string | null;
   shared: boolean;
   owner_id: string | null;
   updated_at: string;
@@ -28,6 +31,7 @@ const fromRow = (r: TemplateRow): EmailTemplate => ({
   name: r.name,
   subject: r.subject,
   body: r.body,
+  html: r.html ?? undefined,
   shared: r.shared,
   ownerId: r.owner_id ?? undefined,
   updatedAt: r.updated_at,
@@ -49,8 +53,8 @@ export function useTemplates() {
   }, [load]);
 
   const save = useCallback(
-    async (t: Pick<EmailTemplate, 'name' | 'subject' | 'body' | 'shared'> & { id?: string }) => {
-      const row = { name: t.name.trim(), subject: t.subject, body: t.body, shared: t.shared };
+    async (t: Pick<EmailTemplate, 'name' | 'subject' | 'body' | 'html' | 'shared'> & { id?: string }) => {
+      const row = { name: t.name.trim(), subject: t.subject, body: t.body, html: t.html ?? null, shared: t.shared };
       const { error: e } = t.id
         ? await supabase.from('email_templates').update(row).eq('id', t.id)
         : await supabase.from('email_templates').insert(row);

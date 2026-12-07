@@ -4,7 +4,7 @@ import { Dialog } from './Dialog';
 import { consentState, displayName } from '../lib/filters';
 import { callFunction, connectionFor, useOutlookConnections } from '../lib/outlook';
 import { signatureFor, useSession } from '../lib/session';
-import { embeddedImageBytes, fillHtml, htmlToText, isRichPaste, leftoverPlaceholders, looksLikeHtmlSource } from '../lib/htmlEmail';
+import { embeddedImageBytes, fillHtml, htmlFromPaste, htmlToText, leftoverPlaceholders, readHtmlFile } from '../lib/htmlEmail';
 import { fillTemplate, MERGE_FIELDS, mergeValues, unknownFields, useTemplates } from '../lib/templates';
 import type { Contact } from '../types';
 
@@ -51,20 +51,18 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
   };
   // Pasting a formatted email (copied from a browser or Word), or HTML code, makes this a formatted email.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const rich = e.clipboardData.getData('text/html');
-    const text = e.clipboardData.getData('text/plain');
-    if (rich && (isRichPaste(rich) || (!body.trim() && /<[a-z]/i.test(rich) && /style=/i.test(rich)))) {
-      e.preventDefault();
-      applyHtml(rich);
-    } else if (looksLikeHtmlSource(text)) {
-      e.preventDefault();
-      applyHtml(text);
-    }
+    const pasted = htmlFromPaste(e.clipboardData, body);
+    if (pasted == null) return;
+    e.preventDefault();
+    applyHtml(pasted);
   };
   const loadFile = async (f: File | undefined) => {
     if (!f) return;
-    if (f.size > 4 * 1024 * 1024) return setError(`${f.name} is too big (the limit is 4 MB, pictures included).`);
-    applyHtml(await f.text());
+    try {
+      applyHtml(await readHtmlFile(f));
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const unsubscribed = consentState(contact) === 'unsubscribed';
@@ -75,8 +73,15 @@ export function EmailComposer({ contact, onClose, onSent }: Props) {
     const t = templates?.find((x) => x.id === id);
     if (!t) return;
     const s = fillTemplate(t.subject, values);
-    const b = fillTemplate(t.body, values);
     setSubject(s.text);
+    if (t.html) {
+      // A formatted template: shown filled in for this contact in the preview.
+      applyHtml(t.html);
+      setMissing([...new Set([...s.missing, ...fillHtml(t.html, values).missing])]);
+      return;
+    }
+    const b = fillTemplate(t.body, values);
+    setHtml(null);
     setBody(b.text);
     setMissing([...new Set([...s.missing, ...b.missing])]);
   };
