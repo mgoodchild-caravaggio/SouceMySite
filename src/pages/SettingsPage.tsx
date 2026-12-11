@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { AppSettings } from '../components/AppSettings';
 import { GoalsEditor } from '../components/GoalsPanel';
 import { TemplateManager } from '../components/TemplateManager';
@@ -156,6 +156,19 @@ export default function SettingsPage() {
       <AskHubSettings isAdmin={profile.role === 'admin'} />
 
       {profile.role === 'admin' && <AgentsSettings />}
+
+      {profile.role === 'admin' && (
+        <section className="panel" id="import">
+          <h2>Import files</h2>
+          <p className="muted small">
+            Attach a batch of files (for example, PDFs exported from Salesforce) to prospects and contacts, using a list that gives each file’s
+            Salesforce ID. You see what will happen before anything is attached, and get a report at the end.
+          </p>
+          <Link to="/import-files" className="btn small primary">
+            Import files
+          </Link>
+        </section>
+      )}
 
       <TemplateManager />
 

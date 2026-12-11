@@ -1311,3 +1311,16 @@ button.chip-toggle { cursor: pointer; }
 }
 .notify-group { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 #notifications .check-field { align-items: flex-start; }
+
+/* ---- Import files ---- */
+.import-drop.dragging { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.import-cols { margin-top: 12px; }
+.import-summary { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.import-summary li.ok strong { color: var(--success); }
+.import-summary li.warn strong { color: var(--warn); }
+.import-group { margin-top: 8px; font-size: 13px; }
+.import-group summary { cursor: pointer; font-weight: 600; }
+.import-group ul { margin: 6px 0 0; padding-left: 18px; max-height: 260px; overflow-y: auto; overflow-wrap: anywhere; }
+.import-group a { color: var(--accent); }
+.import-go { margin-top: 14px; }
+.import-progress { height: 10px; margin: 6px 0; }

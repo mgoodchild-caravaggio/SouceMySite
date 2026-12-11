@@ -14,6 +14,7 @@ import DashboardPage from './pages/DashboardPage';
 import SettingsPage from './pages/SettingsPage';
 import CampaignsPage from './pages/CampaignsPage';
 import ResearchPage from './pages/ResearchPage';
+import ImportFilesPage from './pages/ImportFilesPage';
 import OpportunitiesPage from './pages/OpportunitiesPage';
 import CalendarPage from './pages/CalendarPage';
 import CampaignPage from './pages/CampaignPage';
@@ -50,6 +51,7 @@ export default function App({ session }: { session: Session }) {
               <Route path="calendar" element={<CalendarPage />} />
               <Route path="campaigns" element={<CampaignsPage />} />
               <Route path="research" element={<ResearchPage />} />
+              <Route path="import-files" element={<ImportFilesPage />} />
               <Route path="campaigns/:id" element={<CampaignPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
